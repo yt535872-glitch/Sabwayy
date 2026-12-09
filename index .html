@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Free Run - Question Gates</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{overflow:hidden;background:#87ceeb;font-family:Arial,sans-serif}
+canvas{display:block}
+#hud{position:absolute;top:16px;left:18px;color:#fff;font-size:20px;font-weight:bold;
+text-shadow:2px 2px 5px #000;line-height:1.5;pointer-events:none}
+.overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+background:rgba(0,0,0,.68);padding:18px}
+.panel{width:min(560px,94vw);background:#172333;color:white;border:3px solid #ffd34e;
+border-radius:18px;padding:24px;text-align:center;box-shadow:0 12px 40px #0008}
+.panel h1{color:#ffd34e;font-size:clamp(26px,6vw,40px);margin-bottom:12px}
+.panel p{font-size:clamp(17px,3.5vw,22px);line-height:1.4;margin:10px 0 18px}
+.answers{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.answers button,.main-button{border:0;border-radius:12px;padding:15px 10px;
+font-size:18px;font-weight:bold;cursor:pointer;background:#f5b923;color:#172333}
+.answers button:hover,.main-button:hover{background:#ffe08a}
+.main-button{margin-top:14px;padding:13px 28px}
+#controls{position:absolute;bottom:20px;left:0;right:0;display:flex;
+justify-content:space-between;padding:0 24px;pointer-events:none}
+#controls button{pointer-events:auto;width:66px;height:66px;border:0;border-radius:50%;
+background:#ffbf00;color:#172333;font-size:28px;font-weight:bold;opacity:.85}
+#hint{position:absolute;bottom:98px;width:100%;text-align:center;color:white;
+font-size:14px;text-shadow:1px 1px 4px #000;pointer-events:none}
+@media(max-width:420px){.panel{padding:18px}.answers button{font-size:16px}}
+</style>
+</head>
+<body>
+<div id="hud">DISTANCE: <span id="distance">0</span> m<br>GATES: <span id="gates">0</span></div>
+
+<div id="startScreen" class="overlay" style="display:flex">
+  <div class="panel">
+    <h1>QUESTION RUNNER</h1>
+    <p>Run through the city. Every few seconds, two doors appear.<br>
+    Stop and answer correctly to choose the right door.</p>
+    <button class="main-button" id="startButton">START</button>
+  </div>
+</div>
+
+<div id="questionScreen" class="overlay">
+  <div class="panel">
+    <h1>CHOOSE THE CORRECT DOOR</h1>
+    <p id="questionText">Question appears here</p>
+    <div class="answers">
+      <button id="answerLeft">LEFT DOOR</button>
+      <button id="answerRight">RIGHT DOOR</button>
+    </div>
+  </div>
+</div>
+
+<div id="gameOverScreen" class="overlay">
+  <div class="panel">
+    <h1 id="endTitle">GAME OVER</h1>
+    <p id="resultText">Wrong answer!</p>
+    <button class="main-button" id="restartButton">PLAY AGAIN</button>
+  </div>
+</div>
+
+<div id="hint">Use ← → or A / D to change lanes</div>
+<div id="controls">
+  <button id="leftButton">◀</button>
+  <button id="rightButton">▶</button>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from "three";
+
+// A large question bank. Questions are shuffled and exhausted before any repeat.
+const QUESTIONS = [
+  {q:'À quoi sert la balise h1 ?',a:'À créer un tableau',b:'À afficher le titre principal',correct:'b'},
+  {q:'Quel élément HTML sert à créer un paragraphe ?',a:'p',b:'img',correct:'a'},
+  {q:'Quel élément crée un lien ?',a:'table',b:'a',correct:'b'},
+  {q:'Quel élément affiche une image ?',a:'img',b:'form',correct:'a'},
+  {q:'À quoi sert form ?',a:'À regrouper des champs de saisie',b:'À définir les couleurs',correct:'a'},
+  {q:'À quoi sert color en CSS ?',a:'À changer la couleur du texte',b:'À changer la largeur',correct:'a'},
+  {q:'À quoi sert background-color ?',a:'À changer la police',b:'À changer la couleur de fond',correct:'b'},
+  {q:'À quoi sert margin ?',a:'À créer un espace intérieur',b:'À créer un espace extérieur',correct:'b'},
+  {q:'À quoi sert padding ?',a:'À créer un espace intérieur',b:'À créer un espace extérieur',correct:'a'},
+  {q:'Quel est le rôle général de JavaScript ?',a:'À définir uniquement la mise en page',b:'À ajouter des interactions et des traitements',correct:'b'},
+  {q:'Quelle différence principale existe entre margin et padding ?',a:'Margin est à l\'intérieur, padding à l\'extérieur',b:'Margin est à l\'extérieur, padding à l\'intérieur',correct:'b'},
+  {q:'Dans <a href="page.html">Ouvrir</a>, que contient href ?',a:'La destination du lien',b:'Le texte visible du lien',correct:'a'},
+  {q:'Dans <img src="photo.jpg">, que désigne src ?',a:'Le chemin du fichier image',b:'Le texte alternatif',correct:'a'},
+  {q:'Quel élément regroupe des choix dans une liste déroulante ?',a:'textarea',b:'select',correct:'b'},
+  {q:'Quel attribut empêche l\'envoi si le champ est vide ?',a:'required',b:'placeholder',correct:'a'},
+  {q:'Que fait onclick ?',a:'Déclenche une action au chargement',b:'Déclenche une action lors d\'un clic',correct:'b'},
+  {q:'Que fait onfocus sur un champ ?',a:'Signale que le champ est quitté',b:'Signale que le champ devient actif',correct:'b'},
+  {q:'Que fait onblur ?',a:'Signale que la page vient de charger',b:'Signale que le champ perd le focus',correct:'b'},
+  {q:'Que renvoie document.getElementById("msg") ?',a:'La valeur saisie dans tous les champs',b:'L\'élément HTML qui possède cet id',correct:'b'},
+  {q:'Que permet innerHTML ?',a:'Modifier directement le fichier CSS',b:'Lire ou modifier le contenu HTML d\'un élément',correct:'b'},
+  {q:'Un formulaire doit demander un nom sur une seule ligne. Quel élément convient ?',a:'textarea',b:'input',correct:'b'},
+  {q:'On veut proposer « Informatique » ou « Sciences » dans un menu. Quelle structure convient ?',a:'Deux balises paragraph',b:'select avec des option',correct:'b'},
+  {q:'On veut que le texte soit centré. Quelle règle CSS choisir ?',a:'text-align: center',b:'margin: center',correct:'a'},
+  {q:'On veut que deux éléments aient 10px d\'espace entre leur contenu et leur bordure. Quelle propriété ?',a:'padding: 10px',b:'margin: 10px',correct:'a'},
+  {q:'Soit <p id="msg">Bonjour</p>. Quelle instruction remplace son contenu par Salut ?',a:'document.getElementById("msg").value = "Salut"',b:'document.getElementById("msg").innerHTML = "Salut"',correct:'b'},
+  {q:'Quelle instruction récupère le texte saisi dans un input ayant id="nom" ?',a:'document.getElementById("nom").value',b:'document.getElementById("nom").innerHTML',correct:'a'},
+  {q:'Que calcule return a * b dans une fonction surface(a,b) ?',a:'Le produit de a par b',b:'La somme de a et b',correct:'a'},
+  {q:'Quelle fonction demande une valeur à l\'utilisateur dans une petite fenêtre ?',a:'alert()',b:'prompt()',correct:'b'},
+  {q:'Quelle instruction affiche un message dans une fenêtre ?',a:'alert()',b:'prompt()',correct:'a'},
+  {q:'Pourquoi convertir les valeurs d\'un input avec Number() avant un calcul ?',a:'Pour effectuer un calcul numérique plutôt qu\'une concaténation de textes',b:'Pour transformer les nombres en couleurs CSS',correct:'a'},
+  {q:'Code : let x = Number("12"); let y = Number("3"); alert(x / y); Quel résultat s\'affiche ?',a:'123',b:'4',correct:'b'},
+  {q:'Code : function surface(a,b){ return a*b; } Que renvoie surface(5,4) ?',a:'9',b:'20',correct:'b'},
+  {q:'Code : let h=8, t=3; let salaire=h*t; Quelle valeur obtient-on ?',a:'24',b:'11',correct:'a'},
+  {q:'Code : if (isNaN(x)) { alert("Erreur"); } Quand le message apparaît-il ?',a:'Quand x est égal à zéro',b:'Quand x n\'est pas un nombre valide',correct:'b'},
+  {q:'Code : document.getElementById("msg").style.color="red"; Qu\'est-ce qui change ?',a:'Le contenu du texte de l\'élément msg',b:'La couleur du texte de l\'élément msg',correct:'b'},
+  {q:'Code : d.innerHTML = document.getElementById("nom").value; Que fait cette instruction ?',a:'Affiche dans d la valeur saisie dans nom',b:'Copie le contenu de d dans le champ nom',correct:'a'},
+  {q:'Une fonction charger() est appelée par onload. À quel moment s\'exécute-t-elle ?',a:'À chaque frappe dans un champ',b:'Quand la page a fini de se charger',correct:'b'},
+  {q:'Dans if (a > 10) { ... } else { ... }, quand le bloc else s\'exécute-t-il ?',a:'Quand la condition a > 10 est vraie',b:'Quand la condition a > 10 est fausse',correct:'b'},
+  {q:'Code : let n=parseInt("7.8"); Quelle valeur entière est obtenue ?',a:'7',b:'8',correct:'a'},
+  {q:'Code : let n=parseFloat("7.8"); Quelle valeur est obtenue ?',a:'7',b:'7.8',correct:'b'},
+  {q:'Code : let a=Number("5"); let b=Number("2"); let r=a+b*3; Quelle valeur vaut r ?',a:'11',b:'21',correct:'a'},
+  {q:'Code : let x=10; if(x>5){x=x-3;} else{x=x+3;} Quelle est la valeur finale de x ?',a:'7',b:'13',correct:'a'},
+  {q:'Code : function f(x){return x*2+1;} let r=f(4); Quelle valeur contient r ?',a:'9',b:'12',correct:'a'},
+  {q:'Code : let n=parseInt("12.9"); if(n>12){alert("A");}else{alert("B");} Quel message apparaît ?',a:'B',b:'A',correct:'a'},
+  {q:'On saisit L=6 et l=4. Le script convertit les deux valeurs avec Number(), appelle surface(L,l), puis affiche le résultat. Que s\'affiche-t-il ?',a:'24',b:'10',correct:'a'},
+  {q:'Code : let x=Number("abc"); if(isNaN(x)){alert("Erreur");}else{alert(x*2);} Que se passe-t-il ?',a:'Le message NaN apparaît comme résultat du calcul',b:'Le message Erreur apparaît',correct:'b'},
+  {q:'Dans saisir(), on lit nom.value puis on place cette valeur dans d.innerHTML. Si le champ nom contient Lina, que voit-on dans d ?',a:'Lina',b:'nom',correct:'a'},
+  {q:'Code : let x=4; x=x+2; x=x*3; Quelle est la valeur finale de x ?',a:'18',b:'14',correct:'a'},
+  {q:'Une fonction changer() lit cl.value et construit le texte "classe" + valeur. Si cl vaut 3SI, quel texte est affiché ?',a:'classe3SI',b:'3SIclasse',correct:'a'},
+  {q:'Code : let h=parseInt("6"); let t=parseFloat("2.5"); let salaire=h*t; Quelle valeur numérique est calculée ?',a:'15',b:'8.5',correct:'a'}
+];
+
+// Questions are grouped into five progressive difficulty levels.
+// Each level contains ten questions; order is shuffled only within that level.
+const questionBags = Array.from({length:5}, (_,level) => {
+  const start = level * 10;
+  const bag = Array.from({length:10}, (_,i) => start + i);
+  for(let i=bag.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [bag[i],bag[j]]=[bag[j],bag[i]];
+  }
+  return bag;
+});
+function drawQuestion(){
+  const level=Math.min(4,Math.floor(gatesPassed/10));
+  const bag=questionBags[level];
+  if(bag.length===0) return QUESTIONS[level*10 + 9];
+  return QUESTIONS[bag.pop()];
+}
+
+
+// Built-in synthesized game music and feedback sounds (no external files).
+let audioContext=null, musicTimer=null, musicStep=0;
+function initAudio(){
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  if(!audioContext)audioContext=new AC();
+  if(audioContext.state==="suspended")audioContext.resume();
+}
+function playTone(freq,duration,type="sine",volume=0.16,delay=0){
+  if(!audioContext)return;
+  const t=audioContext.currentTime+delay;
+  const osc=audioContext.createOscillator(), gain=audioContext.createGain();
+  osc.type=type;osc.frequency.setValueAtTime(freq,t);
+  gain.gain.setValueAtTime(0.0001,t);
+  gain.gain.exponentialRampToValueAtTime(Math.max(volume,0.0002),t+0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001,t+duration);
+  osc.connect(gain);gain.connect(audioContext.destination);
+  osc.start(t);osc.stop(t+duration+0.03);
+}
+function startGameMusic(){
+  initAudio();if(!audioContext||musicTimer)return;
+  const notes=[261.63,329.63,392,329.63,293.66,349.23,440,349.23];
+  musicStep=0;
+  musicTimer=setInterval(()=>{
+    if(audioContext.state!=="running")return;
+    const n=notes[musicStep++%notes.length];
+    playTone(n,0.3,"triangle",0.035);
+    if(musicStep%2===0)playTone(n/2,0.34,"sine",0.025);
+  },390);
+}
+function stopGameMusic(){if(musicTimer){clearInterval(musicTimer);musicTimer=null;}}
+function playCorrectSound(){
+  playTone(660,0.13,"sine",0.2);playTone(880,0.2,"sine",0.18,0.12);
+  playTone(1174.66,0.23,"sine",0.17,0.25);
+}
+function playWrongSound(){playTone(220,0.28,"sawtooth",0.18);playTone(165,0.4,"sawtooth",0.15,0.2);}
+function playWinSound(){[523.25,659.25,783.99,1046.5].forEach((n,i)=>playTone(n,0.4,"triangle",0.18,i*0.16));}
+
+let scene, camera, renderer, player, clock;
+let running = false;
+let state = "ready"; // ready, running, question, crossing, gameover
+let lane = 1;
+const lanes = [-3, 0, 3];
+let speed = 17;
+let distance = 0;
+let gatesPassed = 0;
+let scenery = [];
+let currentGate = null;
+let finishLine = null;
+let gateTimer = 0;
+let nextQuestion = null;
+let correctSide = "left";
+let lastQuestionIndex = -1;
+
+const $ = id => document.getElementById(id);
+
+function init(){
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 45, 175);
+
+  camera = new THREE.PerspectiveCamera(65, innerWidth/innerHeight, 0.1, 300);
+  camera.position.set(0,7,11);
+  camera.lookAt(0,1,-12);
+
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xffffff,0x626477,2));
+  const sun = new THREE.DirectionalLight(0xffffff,2);
+  sun.position.set(-10,20,10);
+  sun.castShadow = true;
+  scene.add(sun);
+
+  createWorld();
+  createPlayer();
+  clock = new THREE.Clock();
+
+  addEventListener("resize",resize);
+  animate();
+}
+
+function createWorld(){
+  const ground = new THREE.Mesh(
+    new THREE.BoxGeometry(12,1,230),
+    new THREE.MeshStandardMaterial({color:0x424852,roughness:.95})
+  );
+  ground.position.set(0,-.6,-80);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  for(const x of [-1.5,1.5]){
+    const line = new THREE.Mesh(
+      new THREE.BoxGeometry(.045,.025,230),
+      new THREE.MeshStandardMaterial({color:0xe8e8e8})
+    );
+    line.position.set(x,-.08,-80);
+    scene.add(line);
+  }
+
+  for(let i=0;i<30;i++){
+    createBuilding(-1,-i*7);
+    createBuilding(1,-i*7-3);
+  }
+
+  const sunBall = new THREE.Mesh(
+    new THREE.SphereGeometry(5,24,24),
+    new THREE.MeshBasicMaterial({color:0xffe7a0})
+  );
+  sunBall.position.set(-35,35,-110);
+  scene.add(sunBall);
+}
+
+function createBuilding(side,z){
+  const height=9+Math.random()*19;
+  const width=5+Math.random()*4;
+  const color=new THREE.Color().setHSL(.55+Math.random()*.12,.22,.30+Math.random()*.18);
+  const building=new THREE.Mesh(
+    new THREE.BoxGeometry(width,height,6),
+    new THREE.MeshStandardMaterial({color,roughness:.9})
+  );
+  building.position.set(side*(11+Math.random()*3),height/2-.5,z);
+  scene.add(building);
+  scenery.push(building);
+}
+
+function createPlayer(){
+  player=new THREE.Group();
+  const blue=new THREE.MeshStandardMaterial({color:0x1565c0});
+  const dark=new THREE.MeshStandardMaterial({color:0x222222});
+  const skin=new THREE.MeshStandardMaterial({color:0xffcc99});
+
+  const body=new THREE.Mesh(new THREE.BoxGeometry(.8,1,.45),blue);
+  body.position.y=1.2; player.add(body);
+
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.35,24,24),skin);
+  head.position.y=2; player.add(head);
+
+  const hair=new THREE.Mesh(
+    new THREE.SphereGeometry(.36,16,16,0,Math.PI*2,0,Math.PI/2),dark
+  );
+  hair.position.y=2.12; player.add(hair);
+
+  player.userData.legs=[];
+  player.userData.arms=[];
+  for(const side of [-1,1]){
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(.3,.65,.35),dark);
+    leg.position.set(side*.22,.35,0); player.add(leg);
+    player.userData.legs.push(leg);
+
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(.25,.75,.3),blue);
+    arm.position.set(side*.53,1.25,0); player.add(arm);
+    player.userData.arms.push(arm);
+  }
+  player.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+  scene.add(player);
+}
+
+function makeDoor(x,color,label){
+  const group = new THREE.Group();
+
+  // Each door is six metres wide: together the pair spans the full
+  // twelve-metre road, with each door occupying one half.
+  const doorWidth = 5.95;
+  const doorHeight = 5.8;
+
+  const frameMat = new THREE.MeshStandardMaterial({
+    color,
+    metalness: 0.55,
+    roughness: 0.28
+  });
+  const darkMat = new THREE.MeshStandardMaterial({
+    color: 0x101b2b,
+    metalness: 0.25,
+    roughness: 0.45
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xf4d27a,
+    metalness: 0.75,
+    roughness: 0.22
+  });
+  const glowMat = new THREE.MeshBasicMaterial({ color });
+
+  // Large main door panel.
+  const panel = new THREE.Mesh(
+    new THREE.BoxGeometry(doorWidth - 0.48, doorHeight - 0.48, 0.32),
+    darkMat
+  );
+  panel.position.set(0, doorHeight / 2, -0.04);
+  group.add(panel);
+
+  // Thick outer frame: side pillars, top beam and bottom threshold.
+  const postGeometry = new THREE.BoxGeometry(0.24, doorHeight, 0.48);
+  for (const px of [-doorWidth / 2 + 0.12, doorWidth / 2 - 0.12]) {
+    const post = new THREE.Mesh(postGeometry, frameMat);
+    post.position.set(px, doorHeight / 2, 0.08);
+    group.add(post);
+
+    const innerTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.075, doorHeight - 0.35, 0.52),
+      trimMat
+    );
+    innerTrim.position.set(
+      px + (px < 0 ? 0.17 : -0.17),
+      doorHeight / 2,
+      0.12
+    );
+    group.add(innerTrim);
+  }
+
+  const topBeam = new THREE.Mesh(
+    new THREE.BoxGeometry(doorWidth, 0.28, 0.5),
+    frameMat
+  );
+  topBeam.position.set(0, doorHeight - 0.14, 0.08);
+  group.add(topBeam);
+
+  const bottomBeam = new THREE.Mesh(
+    new THREE.BoxGeometry(doorWidth, 0.24, 0.5),
+    frameMat
+  );
+  bottomBeam.position.set(0, 0.12, 0.08);
+  group.add(bottomBeam);
+
+  // Decorative inset border on the door face.
+  for (const y of [0.65, doorHeight - 0.65]) {
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(doorWidth - 1.0, 0.075, 0.12),
+      trimMat
+    );
+    trim.position.set(0, y, 0.19);
+    group.add(trim);
+  }
+
+  // Large luminous central emblem.
+  const emblem = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.09, 12, 48),
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.65,
+      metalness: 0.35,
+      roughness: 0.2
+    })
+  );
+  emblem.position.set(0, 3.15, 0.24);
+  group.add(emblem);
+
+  const emblemCore = new THREE.Mesh(
+    new THREE.CircleGeometry(0.48, 32),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+  );
+  emblemCore.position.set(0, 3.15, 0.22);
+  group.add(emblemCore);
+
+  // Wide readable sign across the upper part of each door.
+  const signCanvas = document.createElement("canvas");
+  signCanvas.width = 512;
+  signCanvas.height = 160;
+  const ctx = signCanvas.getContext("2d");
+
+  ctx.fillStyle = "#101b2b";
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = "#f4d27a";
+  ctx.lineWidth = 9;
+  ctx.strokeRect(8, 8, 496, 144);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 68px Arial";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, 256, 82);
+
+  const signTexture = new THREE.CanvasTexture(signCanvas);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(doorWidth - 0.8, 1.05),
+    new THREE.MeshBasicMaterial({ map: signTexture })
+  );
+  sign.position.set(0, doorHeight - 0.85, 0.34);
+  group.add(sign);
+
+  // Two metallic handles near the centre seam of the pair.
+  const handle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.055, 0.62, 16),
+    trimMat
+  );
+  handle.rotation.z = Math.PI / 2;
+  handle.position.set(x < 0 ? doorWidth / 2 - 0.48 : -doorWidth / 2 + 0.48, 1.8, 0.32);
+  group.add(handle);
+
+  group.position.set(x, 0, -55);
+  scene.add(group);
+  return group;
+}
+function spawnGatePair(){
+  const leftDoor=makeDoor(-3,0x19a85b,"LEFT");
+  const rightDoor=makeDoor(3,0xd94b42,"RIGHT");
+  currentGate={leftDoor,rightDoor,triggered:false};
+}
+
+function showQuestion(){
+  nextQuestion=drawQuestion();
+
+  // Each gate gets an independent random correct side. No left-right alternation rule.
+  correctSide=Math.random()<0.5?"left":"right";
+
+  // Use the answer explicitly marked as correct in the question bank.
+  // The other choice is always the incorrect answer.
+  const correctAnswer=nextQuestion[nextQuestion.correct];
+  const wrongAnswer=nextQuestion[nextQuestion.correct==="a"?"b":"a"];
+  const leftAnswer=correctSide==="left"?correctAnswer:wrongAnswer;
+  const rightAnswer=correctSide==="right"?correctAnswer:wrongAnswer;
+
+  $("questionText").textContent=nextQuestion.q;
+  $("answerLeft").textContent="LEFT: "+leftAnswer;
+  $("answerRight").textContent="RIGHT: "+rightAnswer;
+  $("questionScreen").style.display="flex";
+  state="question";
+}
+
+function chooseDoor(side){
+  if(state!=="question")return;
+  $("questionScreen").style.display="none";
+
+  if(side!==correctSide){
+    playWrongSound();
+    endGame("Incorrect answer. Try again!");
+    return;
+  }
+
+  playCorrectSound();
+  // Automatically move toward the correct door, then continue running.
+  lane=side==="left"?0:2;
+  state="crossing";
+}
+
+function moveLeft(){
+  if(state==="running")lane=Math.max(0,lane-1);
+}
+function moveRight(){
+  if(state==="running")lane=Math.min(2,lane+1);
+}
+
+addEventListener("keydown",e=>{
+  if(e.repeat)return;
+  if(e.key==="ArrowLeft"||e.key.toLowerCase()==="a")moveLeft();
+  if(e.key==="ArrowRight"||e.key.toLowerCase()==="d")moveRight();
+});
+$("leftButton").addEventListener("pointerdown",moveLeft);
+$("rightButton").addEventListener("pointerdown",moveRight);
+$("answerLeft").addEventListener("click",()=>chooseDoor("left"));
+$("answerRight").addEventListener("click",()=>chooseDoor("right"));
+
+let touchX=0;
+addEventListener("touchstart",e=>{touchX=e.changedTouches[0].clientX;},{passive:true});
+addEventListener("touchend",e=>{
+  if(state!=="running")return;
+  const dx=e.changedTouches[0].clientX-touchX;
+  if(Math.abs(dx)>35)dx>0?moveRight():moveLeft();
+},{passive:true});
+
+function updatePlayer(delta){
+  player.position.x=THREE.MathUtils.lerp(
+    player.position.x,lanes[lane],Math.min(1,delta*12)
+  );
+  const t=performance.now()*.012;
+  player.userData.legs.forEach((leg,i)=>{
+    leg.rotation.x=Math.sin(t+i*Math.PI)*.65;
+  });
+  player.userData.arms.forEach((arm,i)=>{
+    arm.rotation.x=Math.sin(t+i*Math.PI+Math.PI)*.45;
+  });
+}
+
+function updateCity(delta){
+  const movement=speed*delta;
+  for(const building of scenery){
+    building.position.z+=movement;
+    if(building.position.z>18)building.position.z=-185-Math.random()*25;
+  }
+}
+
+function updateGate(delta){
+  if(!currentGate)return;
+  const movement=speed*delta;
+  currentGate.leftDoor.position.z+=movement;
+  currentGate.rightDoor.position.z+=movement;
+
+  // Stop when the pair of doors is five metres in front of the player.
+  if(state==="running" && !currentGate.triggered &&
+     currentGate.leftDoor.position.z>=-5){
+    currentGate.triggered=true;
+    currentGate.leftDoor.position.z=-5;
+    currentGate.rightDoor.position.z=-5;
+    state="question";
+    showQuestion();
+    return;
+  }
+
+  if(state==="crossing"){
+    // Keep the player aligned with the selected doorway.
+    player.position.x=THREE.MathUtils.lerp(
+      player.position.x,lanes[lane],Math.min(1,delta*7)
+    );
+    if(currentGate.leftDoor.position.z>3){
+      scene.remove(currentGate.leftDoor);
+      scene.remove(currentGate.rightDoor);
+      currentGate=null;
+      gatesPassed++;
+      $("gates").textContent=gatesPassed;
+      gateTimer=0;
+      if(gatesPassed>=50){
+        createFinishLine();
+        state="finishing";
+      }else{
+        state="running";
+      }
+    }
+  }
+}
+
+
+function createFinishLine(){
+  const group = new THREE.Group();
+  const gold = new THREE.MeshStandardMaterial({
+    color:0xffd34e, metalness:0.65, roughness:0.25,
+    emissive:0x5a3500, emissiveIntensity:0.35
+  });
+  for(const x of [-5.35,5.35]){
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42,6.2,0.55),gold);
+    pillar.position.set(x,3.1,0);
+    pillar.castShadow=true;
+    group.add(pillar);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(11.1,0.65,0.7),gold);
+  beam.position.set(0,6.0,0);
+  group.add(beam);
+
+  const c=document.createElement("canvas");
+  c.width=900;c.height=180;
+  const ctx=c.getContext("2d");
+  ctx.fillStyle="#14243a";ctx.fillRect(0,0,900,180);
+  ctx.strokeStyle="#ffd34e";ctx.lineWidth=12;ctx.strokeRect(8,8,884,164);
+  ctx.fillStyle="#fff";ctx.font="bold 104px Arial";
+  ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("FINISH LINE",450,92);
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(8.7,1.75),
+    new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),side:THREE.DoubleSide}));
+  sign.position.set(0,5.05,0.38);group.add(sign);
+  group.position.set(0,0,-65);
+  scene.add(group);finishLine=group;
+}
+
+function updateUI(){
+  $("distance").textContent=Math.floor(distance);
+}
+
+function endGame(message, victory=false){
+  state="gameover";
+  running=false;
+  stopGameMusic();
+  if(victory) playWinSound();
+  $("endTitle").textContent=victory?"YOU WIN!":"GAME OVER";
+  $("resultText").textContent=message+" Correct answers: "+gatesPassed+"/50. Distance: "+Math.floor(distance)+" m.";
+  $("gameOverScreen").style.display="flex";
+}
+
+function resetGame(){
+  initAudio();
+  startGameMusic();
+  if(finishLine){scene.remove(finishLine);finishLine=null;}
+  if(currentGate){
+    scene.remove(currentGate.leftDoor);
+    scene.remove(currentGate.rightDoor);
+    currentGate=null;
+  }
+  lane=1; speed=17; distance=0; gatesPassed=0; gateTimer=0;
+  player.position.set(0,0,0);
+  $("gates").textContent="0";
+  $("distance").textContent="0";
+  $("gameOverScreen").style.display="none";
+  $("questionScreen").style.display="none";
+  $("startScreen").style.display="none";
+  state="running";
+  running=true;
+  clock.getDelta();
+}
+
+$("startButton").addEventListener("click",resetGame);
+$("restartButton").addEventListener("click",resetGame);
+
+function animate(){
+  requestAnimationFrame(animate);
+  const delta=Math.min(clock.getDelta(),.05);
+
+  if(running && (state==="running" || state==="crossing" || state==="finishing")){
+    if(state==="running"){
+      distance+=speed*delta*.5;
+      speed=Math.min(34,speed+delta*.08);
+      gateTimer+=delta;
+
+      // Spawn a new pair every five seconds of active running.
+      if(!currentGate && gateTimer>=5){
+        gateTimer=0;
+        spawnGatePair();
+      }
+      updatePlayer(delta);
+      updateCity(delta);
+    }else if(state==="crossing"){
+      // The world continues moving while the player automatically enters
+      // the chosen correct door.
+      updateCity(delta);
+    }else if(state==="finishing"){
+      updateCity(delta);
+      updatePlayer(delta);
+      if(finishLine){
+        finishLine.position.z+=speed*delta;
+        if(finishLine.position.z>=0){
+          finishLine.position.z=0;
+          endGame("You answered 50 questions correctly and crossed the finish line!",true);
+        }
+      }
+    }
+    updateGate(delta);
+    $("distance").textContent=Math.floor(distance);
+  }
+
+  camera.position.x=THREE.MathUtils.lerp(
+    camera.position.x,player.position.x*.22,delta*2
+  );
+  renderer.render(scene,camera);
+}
+
+function resize(){
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+}
+
+init();
+</script>
+</body>
+</html>
